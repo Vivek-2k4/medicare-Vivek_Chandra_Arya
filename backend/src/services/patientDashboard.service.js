@@ -280,3 +280,221 @@ export const getPatientPrescriptions = async (userId) => {
     },
   });
 };
+
+// ==================== GET AVAILABLE MEDICINES ====================
+
+export const getAvailableMedicines = async ({ search, category } = {}) => {
+  return prisma.medicine.findMany({
+    where: {
+      isActive: true,
+      AND: [
+        {
+          OR: [
+            { expiryDate: null },
+            { expiryDate: { gt: new Date() } },
+          ],
+        },
+      ],
+      ...(category && {
+        category: {
+          equals: category,
+          mode: "insensitive",
+        },
+      }),
+      ...(search && {
+        OR: [
+          {
+            name: {
+              contains: search,
+              mode: "insensitive",
+            },
+          },
+          {
+            manufacturer: {
+              contains: search,
+              mode: "insensitive",
+            },
+          },
+          {
+            category: {
+              contains: search,
+              mode: "insensitive",
+            },
+          },
+        ],
+      }),
+    },
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      manufacturer: true,
+      description: true,
+      price: true,
+      stock: true,
+      category: true,
+      expiryDate: true,
+    },
+    orderBy: {
+      name: "asc",
+    },
+  });
+};
+
+// ==================== PLACE MEDICINE ORDER ====================
+
+export const placePatientOrder = async (
+  userId,
+  { items, shippingAddress }
+) => {
+  if (!Array.isArray(items) || items.length === 0) {
+    const error = new Error("Please add at least one medicine.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!shippingAddress?.trim()) {
+    const error = new Error("Shipping address is required.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Validate and combine duplicate medicine entries.
+  const quantities = new Map();
+
+  for (const item of items) {
+    if (
+      !item.medicineId ||
+      !Number.isInteger(item.quantity) ||
+      item.quantity <= 0
+    ) {
+      const error = new Error("Invalid medicine or quantity.");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    quantities.set(
+      item.medicineId,
+      (quantities.get(item.medicineId) || 0) + item.quantity
+    );
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const orderItems = [];
+    let totalAmount = 0;
+
+    for (const [medicineId, quantity] of quantities) {
+      const medicine = await tx.medicine.findFirst({
+        where: {
+          id: medicineId,
+          isActive: true,
+          OR: [
+            { expiryDate: null },
+            { expiryDate: { gt: new Date() } },
+          ],
+        },
+      });
+
+      if (!medicine) {
+        const error = new Error(
+          "One or more medicines are unavailable or expired."
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+
+      if (medicine.stock < quantity) {
+        const error = new Error(
+          `Insufficient stock for ${medicine.name}. Available: ${medicine.stock}.`
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+
+      // Atomic stock deduction prevents overselling.
+      const stockUpdate = await tx.medicine.updateMany({
+        where: {
+          id: medicineId,
+          isActive: true,
+          stock: {
+            gte: quantity,
+          },
+        },
+        data: {
+          stock: {
+            decrement: quantity,
+          },
+        },
+      });
+
+      if (stockUpdate.count !== 1) {
+        const error = new Error(
+          `Stock changed while ordering ${medicine.name}. Please try again.`
+        );
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const unitPrice = Number(medicine.price);
+
+      totalAmount += unitPrice * quantity;
+
+      orderItems.push({
+        medicineId,
+        quantity,
+        unitPrice,
+      });
+    }
+
+    return tx.order.create({
+      data: {
+        userId,
+        totalAmount,
+        shippingAddress: shippingAddress.trim(),
+        items: {
+          create: orderItems,
+        },
+      },
+      include: {
+        items: {
+          include: {
+            medicine: {
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+};
+
+// ==================== GET PATIENT ORDERS ====================
+
+export const getPatientOrders = async (userId) => {
+  return prisma.order.findMany({
+    where: {
+      userId,
+    },
+    include: {
+      items: {
+        include: {
+          medicine: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              manufacturer: true,
+            },
+          },
+        },
+      },
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+  });
+};

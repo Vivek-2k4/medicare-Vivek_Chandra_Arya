@@ -7,6 +7,9 @@ import {
   bookAppointment,
   cancelAppointment,
   getPrescriptions,
+  getMedicines,
+  placeOrder,
+  getOrders,
 } from "../controllers/patientDashboard.controller.js";
 
 import {
@@ -36,5 +39,14 @@ router.patch("/appointments/:id/cancel", cancelAppointment);
 
 // Patient prescriptions
 router.get("/prescriptions", getPrescriptions);
+
+// ==================== PATIENT MEDICINES ====================
+
+router.get("/medicines", getMedicines);
+
+// ==================== PATIENT ORDERS ====================
+
+router.post("/orders", placeOrder);
+router.get("/orders", getOrders);
 
 export default router;

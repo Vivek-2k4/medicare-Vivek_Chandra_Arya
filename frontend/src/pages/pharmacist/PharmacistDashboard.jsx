@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard,
   Pill,
@@ -13,6 +13,7 @@ import {
   Menu,
   X,
   Loader2,
+  ClipboardList,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -35,6 +36,9 @@ function PharmacistDashboard() {
   const [showModal, setShowModal] = useState(false);
   const [editingMedicine, setEditingMedicine] = useState(null);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [updatingOrder, setUpdatingOrder] = useState(null);
 
   const emptyForm = {
     sku: "",
@@ -83,6 +87,55 @@ function PharmacistDashboard() {
       setLoading(false);
     }
   };
+
+  const fetchOrders = async () => {
+    try {
+        setOrdersLoading(true);
+        setError("");
+
+        const response = await api.get("/pharmacist-dashboard/orders");
+
+        setOrders(response.data.data?.orders || []);
+    } catch (err) {
+        setError(
+        err.response?.data?.message || "Unable to load patient orders."
+        );
+    } finally {
+        setOrdersLoading(false);
+    }
+  };
+
+  const handleOrderStatusUpdate = async (orderId, status) => {
+   if (status === "CANCELLED") {
+    const confirmed = window.confirm(
+      "Are you sure you want to cancel this order? Medicine stock will be restored."
+    );
+
+    if (!confirmed) return;
+   }
+
+  try {
+    setUpdatingOrder(orderId);
+    setError("");
+
+    await api.patch(
+      `/pharmacist-dashboard/orders/${orderId}/status`,
+      { status }
+    );
+
+    await fetchOrders();
+
+    if (status === "CANCELLED") {
+      await fetchMedicines();
+    }
+  } catch (err) {
+    setError(
+      err.response?.data?.message || "Unable to update order status."
+    );
+  } finally {
+    setUpdatingOrder(null);
+  }
+};
 
   useEffect(() => {
     fetchMedicines();
@@ -280,6 +333,18 @@ function PharmacistDashboard() {
           Medicine Inventory
         </button>
 
+        <button
+         style={styles.navButton(activeTab === "orders")}
+         onClick={() => {
+            setActiveTab("orders");
+            setMobileMenu(false);
+            fetchOrders();
+        }}
+        >
+         <ClipboardList size={19} />
+          Patient Orders
+        </button>
+
         <div style={styles.sidebarBottom}>
           <div style={styles.userInfo}>
             <div style={styles.avatar}>
@@ -316,7 +381,11 @@ function PharmacistDashboard() {
 
           <div>
             <h2 style={styles.pageTitle}>
-              {activeTab === "overview" ? "Dashboard Overview" : "Medicine Inventory"}
+              {activeTab === "overview"
+                ? "Dashboard Overview"
+                : activeTab === "inventory"
+                    ? "Medicine Inventory"
+                    : "Patient Orders"}
             </h2>
             <p style={styles.subtitle}>
               Welcome back, {user?.name || "Pharmacist"}
@@ -395,7 +464,7 @@ function PharmacistDashboard() {
                       style={styles.textButton}
                       onClick={() => setActiveTab("inventory")}
                     >
-                      View Inventory →
+                      View Inventory â†’
                     </button>
                   </div>
 
@@ -462,6 +531,264 @@ function PharmacistDashboard() {
                 />
               </section>
             )}
+
+            {activeTab === "orders" && (
+            <section style={styles.section}>
+                <div style={styles.sectionHeader}>
+                <div>
+                    <h3 style={styles.sectionTitle}>Patient Orders</h3>
+                    <p style={styles.subtitle}>
+                    View and manage medicine orders placed by patients.
+                    </p>
+                </div>
+
+                <button
+                    style={styles.primaryButton}
+                    onClick={fetchOrders}
+                    disabled={ordersLoading}
+                >
+                    {ordersLoading ? "Refreshing..." : "Refresh Orders"}
+                </button>
+                </div>
+
+                {ordersLoading ? (
+                <div style={styles.loading}>
+                    <Loader2 size={28} />
+                    <p>Loading patient orders...</p>
+                </div>
+                ) : orders.length === 0 ? (
+                <div style={styles.empty}>
+                    <Package size={40} />
+                    <h3>No Orders Yet</h3>
+                    <p>Patient medicine orders will appear here.</p>
+                </div>
+                ) : (
+                <div style={{ display: "grid", gap: "20px" }}>
+                    {orders.map((order) => {
+                    const nextStatuses = {
+                        PENDING: ["CONFIRMED", "CANCELLED"],
+                        CONFIRMED: ["PROCESSING", "CANCELLED"],
+                        PROCESSING: ["SHIPPED", "CANCELLED"],
+                        SHIPPED: ["DELIVERED"],
+                        DELIVERED: [],
+                        CANCELLED: [],
+                    };
+
+                    const statusColors = {
+                        PENDING: "#fff3e0",
+                        CONFIRMED: "#e3f2fd",
+                        PROCESSING: "#f3e5f5",
+                        SHIPPED: "#e0f7fa",
+                        DELIVERED: "#e8f5e9",
+                        CANCELLED: "#ffebee",
+                    };
+
+                    const actionLabels = {
+                        CONFIRMED: "Confirm Order",
+                        PROCESSING: "Start Processing",
+                        SHIPPED: "Mark as Shipped",
+                        DELIVERED: "Mark as Delivered",
+                        CANCELLED: "Cancel Order",
+                    };
+
+                    return (
+                        <div
+                        key={order.id}
+                        style={{
+                            background: "#ffffff",
+                            border: "1px solid #e5ecef",
+                            borderRadius: "14px",
+                            padding: "22px",
+                            boxShadow: "0 2px 10px rgba(0,0,0,0.04)",
+                        }}
+                        >
+                        {/* ORDER HEADER */}
+                        <div
+                            style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: "12px",
+                            marginBottom: "18px",
+                            }}
+                        >
+                            <div>
+                            <strong>
+                                Order #{order.id.slice(-8).toUpperCase()}
+                            </strong>
+
+                            <p style={styles.subtitle}>
+                                {new Date(order.createdAt).toLocaleString("en-IN")}
+                            </p>
+                            </div>
+
+                            <div
+                            style={{
+                                display: "flex",
+                                gap: "8px",
+                                flexWrap: "wrap",
+                            }}
+                            >
+                            <span
+                                style={{
+                                padding: "7px 12px",
+                                borderRadius: "20px",
+                                background: statusColors[order.status] || "#eeeeee",
+                                fontSize: "12px",
+                                fontWeight: "700",
+                                color: "#173c45",
+                                }}
+                            >
+                                {order.status}
+                            </span>
+
+                            <span
+                                style={{
+                                padding: "7px 12px",
+                                borderRadius: "20px",
+                                background: "#f0f4f5",
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                }}
+                            >
+                                Payment: {order.paymentStatus}
+                            </span>
+                            </div>
+                        </div>
+
+                        {/* PATIENT DETAILS */}
+                        <div
+                            style={{
+                            background: "#f7fafb",
+                            padding: "15px",
+                            borderRadius: "9px",
+                            marginBottom: "18px",
+                            }}
+                        >
+                            <strong>Patient Details</strong>
+
+                            <p style={{ margin: "8px 0 4px" }}>
+                            {order.user?.name || "Unknown Patient"}
+                            </p>
+
+                            <p style={styles.subtitle}>
+                            {order.user?.email || "No email"}
+                            </p>
+
+                            <p style={styles.subtitle}>
+                            {order.user?.phone || "No phone"}
+                            </p>
+
+                            <p style={styles.subtitle}>
+                            Shipping: {order.shippingAddress}
+                            </p>
+                        </div>
+
+                        {/* ORDERED MEDICINES */}
+                        <h4 style={{ marginBottom: "12px" }}>
+                            Ordered Medicines
+                        </h4>
+
+                        <div style={{ overflowX: "auto" }}>
+                            <table style={styles.table}>
+                            <thead>
+                                <tr>
+                                <th>Medicine</th>
+                                <th>SKU</th>
+                                <th>Quantity</th>
+                                <th>Unit Price</th>
+                                <th>Subtotal</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                {order.items.map((item) => (
+                                <tr key={item.id}>
+                                    <td>
+                                    {item.medicine?.name || "Medicine"}
+                                    </td>
+
+                                    <td>{item.medicine?.sku || "â€”"}</td>
+
+                                    <td>{item.quantity}</td>
+
+                                    <td>
+                                    â‚¹{Number(item.unitPrice).toFixed(2)}
+                                    </td>
+
+                                    <td>
+                                    â‚¹
+                                    {(
+                                        Number(item.unitPrice) * item.quantity
+                                    ).toFixed(2)}
+                                    </td>
+                                </tr>
+                                ))}
+                            </tbody>
+                            </table>
+                        </div>
+
+                        {/* ORDER TOTAL */}
+                        <div
+                            style={{
+                            display: "flex",
+                            justifyContent: "flex-end",
+                            marginTop: "18px",
+                            fontSize: "17px",
+                            fontWeight: "700",
+                            }}
+                        >
+                            Total: â‚¹{Number(order.totalAmount).toFixed(2)}
+                        </div>
+
+                        {/* STATUS ACTIONS */}
+                        {nextStatuses[order.status]?.length > 0 && (
+                            <div
+                            style={{
+                                display: "flex",
+                                gap: "10px",
+                                flexWrap: "wrap",
+                                marginTop: "20px",
+                                paddingTop: "16px",
+                                borderTop: "1px solid #edf1f3",
+                            }}
+                            >
+                            {nextStatuses[order.status].map((status) => (
+                                <button
+                                key={status}
+                                disabled={updatingOrder === order.id}
+                                onClick={() =>
+                                    handleOrderStatusUpdate(order.id, status)
+                                }
+                                style={{
+                                    ...styles.actionButton,
+                                    padding: "9px 14px",
+                                    fontWeight: "600",
+                                    borderRadius: "8px",
+                                    background: "#087f91",
+                                    color: "#ffffff",
+                                    opacity:
+                                    updatingOrder === order.id ? 0.6 : 1,
+                                    cursor:
+                                    updatingOrder === order.id
+                                        ? "not-allowed"
+                                        : "pointer",
+                                }}
+                                >
+                                {updatingOrder === order.id
+                                    ? "Updating..."
+                                    : actionLabels[status]}
+                                </button>
+                            ))}
+                            </div>
+                        )}
+                        </div>
+                    );
+                    })}
+                </div>
+                )}
+            </section>
+            )}
           </>
         )}
       </main>
@@ -493,7 +820,7 @@ function PharmacistDashboard() {
                   ["name", "Medicine Name", true],
                   ["manufacturer", "Manufacturer", false],
                   ["category", "Category", false],
-                  ["price", "Price (₹)", true],
+                  ["price", "Price (â‚¹)", true],
                   ["stock", "Stock Quantity", true],
                   ["expiryDate", "Expiry Date", false],
                 ].map(([name, label, required]) => (
@@ -589,8 +916,8 @@ function MedicineTable({ medicines, onEdit, onStatusChange }) {
                 </small>
               </td>
               <td>{medicine.sku}</td>
-              <td>{medicine.category || "—"}</td>
-              <td>₹{Number(medicine.price).toFixed(2)}</td>
+              <td>{medicine.category || "â€”"}</td>
+              <td>â‚¹{Number(medicine.price).toFixed(2)}</td>
               <td>
                 <span
                   style={styles.stockBadge(

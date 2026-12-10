@@ -5,6 +5,9 @@ import {
   bookPatientAppointment,
   cancelPatientAppointment,
   getPatientPrescriptions,
+  getAvailableMedicines,
+  placePatientOrder,
+  getPatientOrders,
 } from "../services/patientDashboard.service.js";
 
 // ==================== GET DASHBOARD ====================
@@ -108,6 +111,59 @@ export const getPrescriptions = async (req, res, next) => {
       message: "Patient prescriptions fetched successfully.",
       count: prescriptions.length,
       data: { prescriptions },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==================== GET AVAILABLE MEDICINES ====================
+
+export const getMedicines = async (req, res, next) => {
+  try {
+    const medicines = await getAvailableMedicines({
+      search: req.query.search,
+      category: req.query.category,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Available medicines fetched successfully.",
+      count: medicines.length,
+      data: { medicines },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==================== PLACE MEDICINE ORDER ====================
+
+export const placeOrder = async (req, res, next) => {
+  try {
+    const order = await placePatientOrder(req.user.id, req.body);
+
+    res.status(201).json({
+      success: true,
+      message: "Medicine order placed successfully.",
+      data: { order },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==================== GET PATIENT ORDERS ====================
+
+export const getOrders = async (req, res, next) => {
+  try {
+    const orders = await getPatientOrders(req.user.id);
+
+    res.status(200).json({
+      success: true,
+      message: "Patient orders fetched successfully.",
+      count: orders.length,
+      data: { orders },
     });
   } catch (error) {
     next(error);

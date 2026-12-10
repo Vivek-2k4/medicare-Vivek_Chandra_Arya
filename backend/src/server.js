@@ -10,6 +10,7 @@ import appointmentRoutes from "./routes/appointment.routes.js";
 import doctorDashboardRoutes from "./routes/doctorDashboard.routes.js";
 import patientDashboardRoutes from "./routes/patientDashboard.routes.js";
 import medicineRoutes from "./routes/medicine.routes.js";
+import pharmacistDashboardRoutes from "./routes/pharmacistDashboard.routes.js";
 
 const app = express();
 
@@ -33,6 +34,7 @@ app.use("/api/patients", patientRoutes);
 app.use("/api/appointments", appointmentRoutes);
 app.use("/api/doctor-dashboard", doctorDashboardRoutes);
 app.use("/api/patient-dashboard", patientDashboardRoutes);
+app.use("/api/pharmacist-dashboard", pharmacistDashboardRoutes);
 app.use("/api/medicines", medicineRoutes);
 
 // ==================== HEALTH CHECK ====================
